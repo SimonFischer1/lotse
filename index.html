@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lotsenplan">
+<title>Lotsenplan NOK</title>
+<style>
+:root{color-scheme:light;--navy:#0b2a4a;--red:#d5202a;--gold:#f2b705;--bg:#eef2f6;--card:#fff;--ink:#10202f;--mut:#5b6b7a;--line:#d5dde5}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#081522;--card:#10233a;--ink:#eaf1f8;--mut:#9db0c4;--line:#24405c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,system-ui,sans-serif;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+header{background:var(--navy);color:#fff;padding:calc(14px + env(safe-area-inset-top)) 16px 14px;border-bottom:8px solid;border-image:linear-gradient(90deg,#fff 50%,var(--red) 50%) 1;display:flex;justify-content:space-between;align-items:center}
+h1{font-size:20px;margin:0}h2{font-size:18px;margin:22px 0 8px}
+main{max-width:900px;margin:auto;padding:0 14px;animation:in .25s}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@media(prefers-reduced-motion:reduce){main{animation:none}}
+.c{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:8px 0}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.g .c{margin:0}
+.big{font-size:26px;font-weight:700}.m{color:var(--mut);font-size:14px}
+.tag{display:inline-block;border-radius:6px;padding:1px 8px;font-size:13px;background:var(--gold);color:#10202f}
+.on{background:#1f9d55;color:#fff}.warn{border-left:6px solid var(--red)}
+button,input,select{font:inherit;border-radius:10px;border:1px solid var(--line);padding:9px 12px;background:var(--card);color:var(--ink);min-height:44px}
+button{background:var(--navy);color:#fff;cursor:pointer}button:active{transform:scale(.97)}
+label{display:block;font-size:13px;color:var(--mut);margin-top:8px}label input,label select{display:block;width:100%}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--navy);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+nav button{flex:1;background:none;border:0;font-size:13px;padding:6px 0}nav .a{background:var(--red)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}.cal div{min-height:48px;background:var(--card);border-radius:8px;padding:4px;font-size:13px}
+.cal>div{cursor:pointer;min-width:0}
+.chip{display:block;background:var(--gold);color:#10202f;border-radius:6px;padding:4px;margin-top:3px;font-size:12px;overflow:hidden;white-space:nowrap;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.hr{display:flex;gap:8px;min-height:44px;border-top:1px solid var(--line);padding:3px 0}.hr>span{width:48px}.hr .chip{padding:8px 12px;font-size:14px}.hr.busy{box-shadow:inset 5px 0 var(--gold)}
+.over{outline:3px solid var(--red)}a{color:inherit;font-weight:600}
+</style>
+</head>
+<body>
+<header><h1>Lotsenplan NOK</h1><span id="who"></span></header>
+<main id="m"></main>
+<nav id="n"></nav>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+const H=36e5,now=Date.now(),KEY='lotsenplan1';
+const P=(u,name,role,extra={})=>({u,pw:u,name,role,status:'Lotse',area:'NOK I',sea:0,since:'2024-01-01',first:'',second:'',last:'',nat:'',adr:'',docs:{'Seediensttauglichkeit':'','Patent':'','Reisepass':''},...extra});
+const seed=()=>({users:[
+ P('administration','Administration','admin'),
+ P('simonfischer','Simon Fischer','lotse',{status:'Aspirant',first:'Simon',last:'Fischer',since:'2026-10-01'}),
+ P('maxmuster','Max Muster (Beispiel)','lotse',{area:'NOK II',sea:12,since:'2018-04-15'})],
+ jobs:[[-30,7,'Beispiel Aurora','Brunsbüttel','Rüsterbergen','simonfischer',300],[3,6,'Beispiel Nordwind','Brunsbüttel','Rüsterbergen','simonfischer',320],[1,8,'Beispiel Hanse','Kiel-Holtenau','Rüsterbergen','maxmuster',350],[50,7,'Beispiel Elbe','Rüsterbergen','Brunsbüttel','simonfischer',310]]
+ .map((a,i)=>({id:i,t:now+a[0]*H,h:a[1],ship:a[2],from:a[3],to:a[4],u:a[5],eur:a[6],board:false}))});
+let D;try{D=JSON.parse(localStorage.getItem(KEY))}catch(e){}D=D||seed();
+let me=null,tab='Start',month=new Date();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
+const $=id=>document.getElementById(id);
+const x=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const fmt=t=>new Date(t).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const eur=n=>n.toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const admin=()=>me.role==='admin';
+const user=u=>D.users.find(a=>a.u===u)||{name:'offen'};
+const sorted=()=>[...D.jobs].sort((a,b)=>a.t-b.t);
+const mine=()=>sorted().filter(j=>admin()||j.u===me.u);
+function dur(s){const a=new Date(s),b=new Date();if(!(a<=b))return'–';let y=b.getFullYear()-a.getFullYear(),m=b.getMonth()-a.getMonth(),d=b.getDate()-a.getDate();if(d<0){m--;d+=new Date(b.getFullYear(),b.getMonth(),0).getDate()}if(m<0){y--;m+=12}return`${y} J. ${m} M. ${Math.max(d,0)} T.`}
+function hours(from){return mine().reduce((s,j)=>s+Math.max(0,Math.min(Date.now(),j.t+j.h*H)-Math.max(from,j.t))/H,0)}
+const mt=j=>j.imo?'https://www.marinetraffic.com/en/ais/details/ships/imo:'+encodeURIComponent(j.imo):'https://www.marinetraffic.com/en/ais/index/search/all/keyword:'+encodeURIComponent(j.ship);
+const time=t=>new Date(t).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+const may=j=>admin()||j.u===me.u;
+const chip=j=>`<span class="chip" ${may(j)?`data-drag="${j.id}" data-a="editjob" data-i="${j.id}"`:''}>${time(j.t)} ${x(j.ship)}</span>`;
+let day=null,drag=null,dragEnd=0;
+const CF=[['phone','Private Handynummer','tel'],['mail','Private E-Mail','email'],['work','Arbeits-E-Mail','email']];
+const fields=o=>CF.map(([k,l,t])=>field(l,k,o[k],t)).join('');
+const tel=n=>n?`<a href="tel:${x(String(n).replace(/[^\d+]/g,''))}">${x(n)} anrufen</a>`:'keine Handynummer';
+const ml=m=>m?`<a href="mailto:${encodeURIComponent(m).replace('%40','@')}">${x(m)}</a>`:'';
+const de=d=>d?new Date(d).toLocaleDateString('de-DE'):'–';
+const pilots=()=>D.users.filter(u=>u.role!=='admin').sort((a,b)=>a.name.localeCompare(b.name,'de'));
+const pick=()=>`<label>Person<select name="u">${pilots().map(u=>`<option value="${x(u.u)}">${x(u.name)}</option>`).join('')}</select></label>`;
+function logo(){const c=document.createElement('canvas');c.width=720;c.height=120;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,720,120);g.fillRect(10,10,50,100);g.fillStyle='#d5202a';g.fillRect(60,10,50,100);g.strokeStyle='#0b2a4a';g.lineWidth=4;g.strokeRect(10,10,100,100);g.fillStyle='#0b2a4a';g.font='bold 48px sans-serif';g.fillText('Lotsenbrüderschaft NOK',135,78);return c.toDataURL('image/png')}
+async function excel(){if(!window.ExcelJS)return alert('Excel-Export braucht einmal Internet. Bitte Seite neu laden.');
+ const wb=new ExcelJS.Workbook(),img=wb.addImage({base64:logo(),extension:'png'});
+ const sheet=(name,head,rows)=>{const w=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:5}],pageSetup:{orientation:'landscape',fitToPage:true,fitToHeight:0}});w.addImage(img,{tl:{col:0,row:0},ext:{width:360,height:60}});w.getCell('A4').value='Stand: '+new Date().toLocaleString('de-DE');
+  const h=w.getRow(5);h.values=head;h.eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF0B2A4A'}}});rows.forEach(a=>w.addRow(a));w.autoFilter={from:{row:5,column:1},to:{row:5+rows.length,column:head.length}};head.forEach((_,i)=>w.getColumn(i+1).width=26)};
+ sheet('Kontakte',['Name','Status','Bereich',...CF.map(f=>f[1]),'Adresse','Staatsbürgerschaft','Dabei seit'],pilots().map(u=>[u.name,u.status,u.area,u.phone||'',u.mail||'',u.work||'',u.adr,u.nat,de(u.since)]));
+ sheet('Verträge',['Name','Vertrag','Beginn','Ende','Notiz'],pilots().flatMap(u=>(u.contracts||[]).map(c=>[u.name,c.title,de(c.from),de(c.to),c.note])));
+ const name='Lotsenliste_'+new Date().toISOString().slice(0,10)+'.xlsx',file=new File([await wb.xlsx.writeBuffer()],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+ if(navigator.canShare?.({files:[file]})&&/iPad|iPhone|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;a.click()}
+async function contract(o){const u=user(o.u);if(!o.title)return alert('Bitte einen Titel angeben.');const f=o.file;let data='';
+ if(f&&f.size){if(f.size>1e6)return alert('In der Demo höchstens 1 MB pro Datei.');data=await new Promise((ok,no)=>{const q=new FileReader();q.onload=()=>ok(q.result);q.onerror=no;q.readAsDataURL(f)})}
+ (u.contracts=u.contracts||[]).push({id:Date.now(),title:o.title,from:o.from,to:o.to,note:o.note,data,file:data?f.name:''});
+ try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){u.contracts.pop();return alert('Speicher voll, Vertrag wurde nicht gespeichert.')}draw();alert('Vertrag gespeichert.')}
+let edit=null;const flt={q:'',fs:'',fa:'',fb:''};
+const local=t=>new Date(t-new Date(t).getTimezoneOffset()*6e4).toISOString().slice(0,16);
+const opt=(l,n,list,v,extra='')=>`<label>${l}<select name="${n}" ${extra}>${list.map(([a,b])=>`<option value="${x(a)}" ${a===v?'selected':''}>${x(b)}</option>`).join('')}</select></label>`;
+const STAT=['Aspirant','In Ausbildung','Lotse'].map(a=>[a,a]),AREA=[['NOK I','NOK I'],['NOK II','NOK II']];
+const aboard=u=>D.jobs.some(j=>j.u===u.u&&j.board);
+function editor(){
+ if(edit.type==='job'){const j=D.jobs.find(k=>k.id==edit.id);if(!j||!may(j)){edit=null;return''}
+  return`<h2>Auftrag bearbeiten</h2><form class="c" data-f="editjob">${field('Schiff','ship',j.ship)}${field('IMO-Nummer','imo',j.imo)}${field('Von','from',j.from)}${field('Nach','to',j.to)}${field('ETA','t',local(j.t),'datetime-local')}${field('Dauer in Stunden','h',j.h,'number')}${admin()?field('Verdienst in Euro','eur',j.eur,'number')+opt('Lotse','u',[['','offen'],...pilots().map(u=>[u.u,u.name])],j.u):''}${opt('Status','board',[['','noch nicht an Bord'],['1','an Bord']],j.board?'1':'')}<p><button>Speichern</button> <button type="button" data-a="close">Abbrechen</button>${admin()?' <button type="button" data-a="deljob">Auftrag löschen</button>':''}</p></form>`}
+ const u=D.users.find(a=>a.u===edit.id);if(!u||!admin()){edit=null;return''}
+ return`<h2>${x(u.name)}</h2><p class="m">Benutzername: ${x(u.u)}</p><p><button data-a="pdf">Zugangsblatt als PDF</button></p><p class="m">Änderungen zuerst speichern, dann das PDF erzeugen.</p><form class="c" data-f="edituser">${field('Angezeigter Name','name',u.name)}${field('Vorname','first',u.first)}${field('Zweiter Vorname','second',u.second)}${field('Nachname','last',u.last)}${opt('Status','status',STAT,u.status)}${opt('Bereich','area',AREA,u.area)}${field('Jahre Seefahrt davor','sea',u.sea,'number')}${field('Dabei seit','since',u.since,'date')}${fields(u)}${field('Staatsbürgerschaft','nat',u.nat)}${field('Adresse','adr',u.adr)}${Object.entries(u.docs).map(([k,v])=>field(k+' gültig bis',k,v,'date')).join('')}${field('Neues Passwort (leer = unverändert)','pw','','password')}<p><button>Speichern</button> <button type="button" data-a="close">Abbrechen</button> <button type="button" data-a="deluser">Konto löschen</button></p></form>`}
+function filter(){document.querySelectorAll('.row').forEach(e=>{const d=e.dataset;e.hidden=!(e.textContent.toLowerCase().includes(flt.q.toLowerCase())&&(!flt.fs||d.s===flt.fs)&&(!flt.fa||d.ar===flt.fa)&&(!flt.fb||d.b===flt.fb))})}
+function overview(){const all=[['','Alle']];return`<h2>Alle Personen (${pilots().length})</h2><div class="c"><label>Suche<input type="search" data-flt="q" value="${x(flt.q)}"></label><div class="g">${opt('Status','',[...all,...STAT],flt.fs,'data-flt="fs"')}${opt('Bereich','',[...all,...AREA],flt.fa,'data-flt="fa"')}${opt('An Bord','',[...all,['1','an Bord'],['0','nicht an Bord']],flt.fb,'data-flt="fb"')}</div></div>${pilots().map(u=>`<div class="c row" data-a="edituser" data-i="${x(u.u)}" data-s="${x(u.status)}" data-ar="${x(u.area)}" data-b="${aboard(u)?1:0}" role="button" tabindex="0" style="cursor:pointer"><b>${x(u.name)}</b> <span class="tag">${x(u.status)}</span><br><span class="m">${x(u.area)}, ${aboard(u)?'an Bord':'nicht an Bord'}, ${x(u.phone||'keine Nummer')}</span></div>`).join('')}`}
+const norm=s=>String(s).toLowerCase().replace(/\s+/g,'');
+function sheet(u){if(!window.jspdf)return alert('Für das PDF wird einmal Internet gebraucht. Bitte Seite neu laden.');
+ const d=new window.jspdf.jsPDF();let y=50;
+ const page=n=>{if(y+n>280){d.addPage();y=20}};
+ const head=t=>{page(24);y+=4;d.setFillColor(11,42,74);d.rect(15,y,180,9,'F');d.setTextColor(255);d.setFont('helvetica','bold');d.setFontSize(12);d.text(t,19,y+6.3);d.setTextColor(16,32,47);y+=16};
+ const row=(k,v)=>{d.setFontSize(11);d.setFont('helvetica','normal');const l=d.splitTextToSize(String(v||'–'),118);page(l.length*5+3);d.setTextColor(91,107,122);d.text(k,19,y);d.setTextColor(16,32,47);d.text(l,75,y);y+=l.length*5+3};
+ d.setFillColor(11,42,74);d.rect(0,0,210,38,'F');d.setFillColor(255,255,255);d.rect(15,10,9,18,'F');d.setFillColor(213,32,42);d.rect(24,10,9,18,'F');
+ d.setTextColor(255);d.setFont('helvetica','bold');d.setFontSize(20);d.text('Lotsenbrüderschaft NOK',40,19);d.setFont('helvetica','normal');d.setFontSize(12);d.text('Willkommen, '+u.name,40,27);
+ head('Deine Anmeldung');row('Internetseite',location.protocol.startsWith('http')?location.href.split('#')[0]:'wird von der Administration mitgeteilt');row('Benutzername',u.u+' (oder dein Name)');row(u.init?'Startpasswort':'Passwort',u.init||'selbst gewählt, wird nicht gedruckt');row('Wichtig','Ändere das Startpasswort nach der ersten Anmeldung unter „Konto“. Bewahre dieses Blatt vertraulich auf.');
+ head('Persönliche Daten');[['Vorname',u.first],['Zweiter Vorname',u.second],['Nachname',u.last],['Staatsbürgerschaft',u.nat],['Adresse',u.adr],...CF.map(([k,l])=>[l,u[k]]),['Status',u.status],['Bereich',u.area],['Seefahrt davor',u.sea+' Jahre'],['Dabei seit',de(u.since)],...Object.entries(u.docs).map(([k,v])=>[k+' bis',de(v)])].forEach(a=>row(...a));
+ head('So funktioniert das System');[['Start','Dein nächster Auftrag, Arbeitsstunden (Tag, Woche, Monat, Jahr) und Arbeitstage.'],['Schiffe','Alle geplanten Schiffe mit Route, ETA, Lotse und Link zu MarineTraffic. Bei eigenen Aufträgen meldest du „An Bord“ und „Von Bord“.'],['Kalender','Tag antippen für die Stunden, Auftrag antippen zum Bearbeiten, gedrückt halten und ziehen zum Verschieben.'],['Privat','Dein Verdienst, deine Kosten und was nach Abzug bleibt.'],['Team','Kolleginnen und Kollegen suchen, Status sehen und anrufen.'],['Konto','Persönliche Daten, Dokumentfristen und Passwort ändern. 90 Tage vor Ablauf erscheint eine Warnung.'],['Aufs Gerät','Seite in Safari öffnen, „Teilen“ antippen, dann „Zum Home-Bildschirm“.'],['Testphase','Die Daten werden derzeit nur auf dem jeweiligen Gerät gespeichert und nicht zwischen Geräten abgeglichen.']].forEach(a=>row(...a));
+ share(new File([d.output('blob')],'Zugang_'+u.u+'.pdf',{type:'application/pdf'}))}
+async function share(file){if(navigator.maxTouchPoints>1&&navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+ const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=file.name;a.click()}
+const card=j=>`<div class="c"><b>${x(j.ship)}</b> <span class="tag ${j.board?'on':''}">${j.board?'an Bord':'noch nicht an Bord'}</span><br>${x(j.from)} nach ${x(j.to)}<br><span class="m">ETA ${fmt(j.t)}, ca. ${j.h} h, Lotse: ${x(user(j.u).name)}</span><br><a target="_blank" rel="noopener" href="${mt(j)}">Position bei MarineTraffic ansehen</a>${admin()||j.u===me.u?`<p>${admin()?`<button data-a="shift" data-i="${j.id}" data-v="-1">1 h früher</button> <button data-a="shift" data-i="${j.id}" data-v="1">1 h später</button> `:''}<button data-a="board" data-i="${j.id}">${j.board?'Von Bord':'An Bord'}</button> <button data-a="editjob" data-i="${j.id}">Bearbeiten</button></p>`:''}</div>`;
+const field=(l,n,v='',t='text')=>`<label>${l}<input name="${n}" type="${t}" value="${x(v)}"></label>`;
+const views={
+ Start(){const d=new Date();d.setHours(0,0,0,0);const w=new Date(d);w.setDate(d.getDate()-(d.getDay()+6)%7);
+  const mo=new Date(d.getFullYear(),d.getMonth(),1),yr=new Date(d.getFullYear(),0,1);
+  const done=mine().filter(j=>j.t>=+yr&&j.t+j.h*H<=Date.now()),next=mine().find(j=>j.t+j.h*H>Date.now());
+  const days=new Set(done.map(j=>new Date(j.t).toDateString())).size;
+  const st=(a,b)=>`<div class="c"><div class="big">${b}</div><div class="m">${a}</div></div>`;
+  return`<h2>Nächster Auftrag</h2>${next?card(next):'<div class="c">Kein Auftrag geplant.</div>'}<h2>${admin()?'Alle Lotsen':'Meine Zahlen'}</h2><div class="g">${st('Stunden heute',hours(+d).toFixed(1))}${st('Stunden Woche',hours(+w).toFixed(1))}${st('Stunden Monat',hours(+mo).toFixed(1))}${st('Stunden Jahr',hours(+yr).toFixed(1))}${st('Arbeitstage dieses Jahr',days)}</div>`},
+ Schiffe(){return`<h2>Schiffsplan</h2>${sorted().filter(j=>j.t+j.h*H>Date.now()-12*H).map(card).join('')}`},
+ Kalender(){const jobs=mine();
+  if(day){const d=new Date(day);let rows='';for(let h=0;h<24;h++){const a=new Date(d).setHours(h,0,0,0),b=a+H,st=jobs.filter(j=>j.t>=a&&j.t<b),busy=jobs.some(j=>j.t<b&&j.t+j.h*H>a);rows+=`<div class="hr ${busy?'busy':''}" data-drop="${a}" data-mode="hour"><span class="m">${String(h).padStart(2,'0')}:00</span><div>${st.map(chip).join('')}</div></div>`}
+   return`<h2>${d.toLocaleDateString('de-DE',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}</h2><p><button data-a="step" data-v="-1">Vortag</button> <button data-a="step" data-v="1">Folgetag</button> <button data-a="back">Monat</button></p><div class="c">${rows}</div>${jobs.filter(j=>new Date(j.t).toDateString()===d.toDateString()).map(card).join('')}`}
+  const y=month.getFullYear(),m=month.getMonth(),off=(new Date(y,m,1).getDay()+6)%7,n=new Date(y,m+1,0).getDate();let c=['Mo','Di','Mi','Do','Fr','Sa','So'].map(a=>`<b>${a}</b>`).join('')+'<span></span>'.repeat(off);
+  for(let i=1;i<=n;i++){const t=+new Date(y,m,i);c+=`<div data-a="day" data-v="${t}" data-drop="${t}" data-mode="day">${i}${jobs.filter(j=>new Date(j.t).toDateString()===new Date(t).toDateString()).map(chip).join('')}</div>`}
+  return`<h2>${month.toLocaleString('de-DE',{month:'long',year:'numeric'})}</h2><p><button data-a="month" data-v="-1">Vormonat</button> <button data-a="today">Heute</button> <button data-a="month" data-v="1">Nächster Monat</button></p><div class="cal">${c}</div><p class="m">Tag antippen für die Stunden. Auftrag gedrückt halten und ziehen zum Verschieben.</p>`},
+ Privat(){const y=new Date().getFullYear(),jobs=mine().filter(j=>new Date(j.t).getFullYear()===y),done=jobs.filter(j=>j.t+j.h*H<=Date.now()),open=jobs.filter(j=>!done.includes(j)),cost=(me.costs||[]).filter(k=>k.date.startsWith(String(y)));
+  const sum=a=>a.reduce((s,k)=>s+ +k.eur,0),st=(a,b)=>`<div class="c"><div class="big">${eur(b)}</div><div class="m">${a}</div></div>`,row=j=>`<div class="c">${fmt(j.t)}, ${x(j.ship)}: <b>${eur(+j.eur)}</b></div>`;
+  return`<h2>Privat ${y}</h2><div class="g">${st('Verdient',sum(done))}${st('Noch geplant',sum(open))}${st('Kosten',sum(cost))}${st('Verdient minus Kosten',sum(done)-sum(cost))}</div><h2>Kosten eintragen</h2><form class="c" data-f="cost">${field('Wofür','text')}${field('Datum','date',new Date().toISOString().slice(0,10),'date')}${field('Betrag in Euro (z. B. 12,50)','eur')}<p><button>Kosten speichern</button></p></form>${cost.map(k=>`<div class="c">${new Date(k.date).toLocaleDateString('de-DE')}, ${x(k.text)}: ${eur(+k.eur)} <button data-a="delcost" data-i="${k.id}">Löschen</button></div>`).join('')}<h2>Verdienst je Auftrag</h2>${[...done,...open].map(row).join('')||'<div class="c">Noch keine Aufträge.</div>'}`},
+ Team(){return`<h2>Lotsen und Aspiranten</h2><input id="q" type="search" placeholder="Name, Bereich, Status oder Nummer suchen" style="width:100%">`+pilots().map(u=>{const on=D.jobs.find(j=>j.u===u.u&&j.board);return`<div class="c person"><b>${x(u.name)}</b> <span class="tag">${x(u.status)}</span><br>${x(u.area)}, ${on?'an Bord: '+x(on.ship):'nicht an Bord'}<br><span class="m">Seefahrt vorher: ${x(u.sea)} Jahre. Als Lotse bzw. Aspirant dabei: ${dur(u.since)}</span><br>${tel(u.phone)}<br>${ml(u.work)}${admin()&&u.mail?'<br>'+ml(u.mail):''}</div>`}).join('')},
+ Konto(){const warn=Object.entries(me.docs).filter(([,v])=>v&&new Date(v)-Date.now()<90*24*H);
+  return`<h2>Mein Konto</h2>${warn.map(([k,v])=>`<div class="c warn">${k} ${new Date(v)<Date.now()?'ist abgelaufen':'läuft bald ab'}: ${new Date(v).toLocaleDateString('de-DE')}</div>`).join('')}<form class="c" data-f="profile">${field('Vorname','first',me.first)}${field('Zweiter Vorname','second',me.second)}${field('Nachname','last',me.last)}${field('Staatsbürgerschaft','nat',me.nat)}${fields(me)}${field('Adresse','adr',me.adr)}${Object.entries(me.docs).map(([k,v])=>field(k+' gültig bis',k,v,'date')).join('')}${field('Neues Passwort (leer lassen = unverändert)','pw','','password')}<p><button>Speichern</button></p></form><p><button data-a="out">Abmelden</button></p>`},
+ Admin(){const sel=(n,l,o)=>`<label>${l}<select name="${n}">${o.map(([v,t])=>`<option value="${x(v)}">${x(t)}</option>`).join('')}</select></label>`;
+  return`<p><button data-a="excel">Excel-Liste ausgeben</button></p>${overview()}<h2>Konto anlegen</h2><form class="c" data-f="user">${field('Vor- und Nachname','name')}${field('Startpasswort (leer = Name klein und zusammen)','pw')}${field('Staatsbürgerschaft','nat')}${field('Adresse','adr')}${fields({})}${sel('status','Status',['Aspirant','In Ausbildung','Lotse'].map(a=>[a,a]))}${sel('area','Bereich',[['NOK I','NOK I'],['NOK II','NOK II']])}${field('Jahre Seefahrt davor','sea',0,'number')}${field('Dabei seit','since','','date')}<p><button>Konto anlegen</button></p></form><h2>Auftrag anlegen</h2><form class="c" data-f="job">${field('Schiff','ship')}${field('IMO-Nummer (empfohlen)','imo')}${field('Von','from','Brunsbüttel')}${field('Nach','to','Rüsterbergen')}${field('ETA','t','','datetime-local')}${field('Dauer in Stunden','h',7,'number')}${field('Verdienst in Euro','eur',0,'number')}${sel('u','Lotse',D.users.filter(u=>u.role!=='admin').map(u=>[u.u,u.name]))}<p><button>Auftrag anlegen</button></p></form><h2>Kontaktdaten ergänzen</h2><form class="c" data-f="contact">${pick()}${fields({})}<p class="m">Leere Felder bleiben unverändert.</p><p><button>Kontaktdaten speichern</button></p></form><h2>Vertrag erfassen</h2><form class="c" data-f="contract">${pick()}${field('Titel','title')}${field('Beginn','from','','date')}${field('Ende','to','','date')}${field('Notiz','note')}${field('Datei (PDF oder Foto)','file','','file')}<p><button>Vertrag speichern</button></p></form>${pilots().flatMap(u=>(u.contracts||[]).map(c=>`<div class="c">${x(u.name)}: <b>${x(c.title)}</b><br><span class="m">${de(c.from)} bis ${de(c.to)} ${x(c.note)}</span><br>${c.data?`<a href="${x(c.data)}" download="${x(c.file)}">${x(c.file)} öffnen</a> `:''}<button data-a="delcontract" data-i="${c.id}">Löschen</button></div>`)).join('')}`}
+};
+function draw(){
+ if(!me){$('n').hidden=true;$('who').textContent='';$('m').innerHTML=`<h2>Anmelden</h2><form class="c" data-f="login">${field('Name oder Benutzername','u')}${field('Passwort','pw','','password')}<p><button>Anmelden</button></p><p id="err" role="alert"></p></form>`;return}
+ $('n').hidden=false;$('who').textContent=me.name;
+ $('n').innerHTML=['Start','Schiffe','Kalender',...(admin()?['Team','Konto','Admin']:['Privat','Team','Konto'])].map(t=>`<button data-a="tab" data-v="${t}" class="${t===tab?'a':''}">${t}</button>`).join('');
+ $('m').innerHTML=(edit&&editor())||views[tab]();if(tab==='Admin'&&!edit)filter();
+}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const{a,v,i}=b.dataset,j=D.jobs.find(k=>k.id==i);if(Date.now()-dragEnd<300)return;
+ if(a==='tab'){tab=v;day=null;edit=null}if(a==='day')day=+v;if(a==='back')day=null;if(a==='today'){month=new Date();day=null}
+ if(a==='step'){const d=new Date(day);d.setDate(d.getDate()+ +v);day=+d;month=d}
+ if(a==='editjob'){edit={type:'job',id:i};draw();scrollTo(0,0);return}
+ if(a==='edituser'){edit={type:'user',id:i};draw();scrollTo(0,0);return}
+ if(a==='close')edit=null;
+ if(a==='deljob'){if(!confirm('Auftrag wirklich löschen?'))return;D.jobs=D.jobs.filter(k=>k.id!=edit.id);edit=null}
+ if(a==='deluser'){if(!confirm('Konto samt Verträgen und Kosten endgültig löschen?'))return;D.users=D.users.filter(u=>u.u!==edit.id);D.jobs.forEach(k=>{if(k.u===edit.id){k.u='';k.board=false}});edit=null}
+ if(a==='pdf'){sheet(D.users.find(u=>u.u===edit.id));return}
+ if(a==='excel'){excel();return}
+ if(a==='delcontract'){if(!confirm('Vertrag wirklich löschen?'))return;D.users.forEach(u=>u.contracts&&(u.contracts=u.contracts.filter(c=>c.id!=i)))}
+ if(a==='delcost')me.costs=me.costs.filter(k=>k.id!=i);if(a==='out'){me=null;tab='Start';day=null;edit=null}if(a==='month')month=new Date(month.getFullYear(),month.getMonth()+ +v,1);
+ if(a==='shift')j.t+=v*H;if(a==='board')j.board=!j.board;save();draw()});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target.dataset.f,o=Object.fromEntries(new FormData(e.target));
+ if(f==='login'){me=D.users.find(u=>(u.u===norm(o.u)||norm(u.name)===norm(o.u))&&u.pw===o.pw)||null;if(!me){$('err').textContent='Name oder Passwort stimmt nicht.';return}}
+ if(f==='cost'){const n=Number(o.eur.replace(',','.'));if(!o.text||!o.date||!(n>0))return alert('Bitte Wofür, Datum und Betrag angeben.');(me.costs=me.costs||[]).push({id:Date.now(),text:o.text,date:o.date,eur:n})}
+ if(f==='editjob'){const j=D.jobs.find(k=>k.id==edit.id),t=new Date(o.t).getTime();if(!o.ship||!t)return alert('Bitte Schiff und ETA angeben.');Object.assign(j,{ship:o.ship,imo:o.imo,from:o.from,to:o.to,t,h:+o.h,board:!!o.board});if(admin())Object.assign(j,{eur:+o.eur,u:o.u});edit=null}
+ if(f==='edituser'){const u=D.users.find(a=>a.u===edit.id);if(!o.name)return alert('Bitte einen Namen angeben.');for(const k in u.docs)u.docs[k]=o[k];for(const k of['name','first','second','last','status','area','sea','since','phone','mail','work','nat','adr'])u[k]=o[k];if(o.pw)u.pw=u.init=o.pw;edit=null}
+ if(f==='contract'){contract(o);return}
+ if(f==='contact'){const u=user(o.u);CF.forEach(([k])=>{if(o[k])u[k]=o[k]});alert('Gespeichert.')}
+ if(f==='profile'){for(const k in me.docs)me.docs[k]=o[k];for(const k of['first','second','last','nat','adr','phone','mail','work'])me[k]=o[k];if(o.pw){me.pw=o.pw;delete me.init}}
+ if(f==='user'){const name=o.name.trim(),u=norm(name);if(!u||D.users.some(k=>k.u===u))return alert('Name fehlt oder Konto gibt es schon.');const n=name.split(/\s+/),pw=o.pw||u;D.users.push(P(u,name,'lotse',{...o,name,pw,init:pw,last:n.length>1?n.pop():'',first:n.join(' ')}));edit={type:'user',id:u};save();draw();scrollTo(0,0);return}
+ if(f==='job'){const t=new Date(o.t).getTime();if(!o.ship||!t)return alert('Bitte Schiff und ETA angeben.');D.jobs.push({...o,id:Date.now(),t,h:+o.h,eur:+o.eur,board:false})}
+ save();draw();if(f==='job')alert('Angelegt.')});
+const target=e=>document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-drop]');
+const clear=()=>document.querySelectorAll('.over').forEach(a=>a.classList.remove('over'));
+document.addEventListener('pointerdown',e=>{const c=e.target.closest('[data-drag]');if(c)drag={id:c.dataset.drag,x:e.clientX,y:e.clientY,moved:false}});
+document.addEventListener('pointermove',e=>{if(!drag)return;if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>8)drag.moved=true;clear();if(drag.moved)target(e)?.classList.add('over')});
+document.addEventListener('pointercancel',()=>{drag=null;clear()});
+document.addEventListener('pointerup',e=>{const d=drag;drag=null;clear();if(!d?.moved)return;dragEnd=Date.now();const z=target(e),j=D.jobs.find(k=>k.id==d.id);if(!z||!j)return;
+ const old=new Date(j.t),neu=new Date(+z.dataset.drop);if(z.dataset.mode==='day')neu.setHours(old.getHours(),old.getMinutes());else neu.setMinutes(old.getMinutes());j.t=+neu;save();draw()});
+document.addEventListener('input',e=>{if(e.target.id!=='q')return;const q=e.target.value.toLowerCase();document.querySelectorAll('.person').forEach(a=>a.hidden=!a.textContent.toLowerCase().includes(q))});
+document.addEventListener('input',e=>{const k=e.target.dataset.flt;if(k){flt[k]=e.target.value;filter()}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.row'))e.target.click()});
+setInterval(()=>{if(me&&!edit&&['Start','Schiffe'].includes(tab))draw()},60000);
+draw();
+</script>
+</body>
+</html>
